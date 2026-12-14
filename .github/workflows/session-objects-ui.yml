@@ -1,0 +1,45 @@
+name: Session objects UI
+on:
+  push:
+    branches: [session-objects-protocol]
+    paths: ['.github/workflows/session-objects-ui.yml']
+  workflow_dispatch:
+    inputs:
+      ui-ref:
+        description: The restate-web-ui ref to build
+        required: true
+        default: feat/sessions-trace
+concurrency: session-objects-ui
+jobs:
+  build:
+    runs-on: warp-ubuntu-latest-x64-4x
+    permissions:
+      contents: write
+    env:
+      UI_REF: ${{ inputs.ui-ref || 'feat/sessions-trace' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: restatedev/restate-web-ui
+          ref: ${{ env.UI_REF }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: .crate
+      - uses: pnpm/setup@v3.1.2
+        with:
+          require-lockfile: true
+      - run: pnpm nx build web-ui --skip-nx-cache
+      - name: Commit the archive to the crate
+        run: |
+          UI_SHA=$(git rev-parse HEAD)
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' .crate/Cargo.toml | head -1)
+          (cd dist/apps/web-ui && tar --format=ustar -cf "$GITHUB_WORKSPACE/.crate/assets/ui-v$VERSION.tar" .)
+          cd .crate
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898299+github-actions[bot]@users.noreply.github.com'
+          git add assets
+          git diff --cached --quiet && { echo "The archive is unchanged"; exit 0; }
+          git commit -m "Session objects prototype: UI from restate-web-ui $UI_REF ($UI_SHA)"
+          git push origin HEAD:session-objects-protocol
